@@ -1,0 +1,70 @@
+# Production services for the Azure VMs (Docker Compose v2).
+# PostgreSQL, Redis and Blob Storage are EXTERNAL managed services, configured through .env.
+# Images come from the registry only (no build:). Usage on each VM:
+#   docker compose -f docker-compose.prod.yml --env-file .env up -d --scale api=2
+name: helpdesk-prod
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-common: &common
+  # always: restarts after a crash, a docker kill, and a VM reboot (unless-stopped would treat docker kill as a manual stop).
+  restart: always
+  init: true
+  env_file:
+    - path: .env
+      required: true
+  logging: *logging
+
+services:
+  web:
+    <<: *common
+    image: ${REGISTRY:?set REGISTRY in .env}/helpdesk-web:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    environment:
+      API_UPSTREAM: api:8000
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
+    ports:
+      - "${WEB_HOST_PORT:-80}:8080"
+    depends_on:
+      - api
+    mem_limit: 256m
+    cpus: 0.5
+    stop_grace_period: 30s
+    networks: [frontend]
+
+  api:
+    <<: *common
+    image: ${REGISTRY:?set REGISTRY in .env}/helpdesk-api:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    # Published so the monitoring VM can scrape /metrics. Restrict the port with the network security group.
+    ports:
+      - "${API_HOST_PORT:-8000}:8000"
+    mem_limit: 512m
+    cpus: 1.0
+    stop_grace_period: 30s
+    networks: [frontend, backend]
+
+  worker:
+    <<: *common
+    image: ${REGISTRY:?set REGISTRY in .env}/helpdesk-api:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    command: ["node", "dist/worker.main.js"]
+    ports:
+      - "${WORKER_METRICS_HOST_PORT:-9100}:9100"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9100/api/health/live').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    mem_limit: 512m
+    cpus: 1.0
+    # Gives the job in progress time to finish before SIGKILL.
+    stop_grace_period: 60s
+    networks: [backend]
+
+networks:
+  frontend:
+    name: helpdesk_prod_frontend
+  backend:
+    name: helpdesk_prod_backend

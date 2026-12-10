@@ -1,0 +1,33 @@
+# Production configuration (monitoring VM). Every VM is listed in targets/*.json (file_sd), so adding or
+# removing a VM is a change to a JSON file, not to this file. Prometheus reloads targets automatically.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    environment: production
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: helpdesk-api
+    metrics_path: /metrics
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/api.json"]
+        refresh_interval: 30s
+
+  - job_name: helpdesk-worker
+    metrics_path: /metrics
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/worker.json"]
+        refresh_interval: 30s
+
+  - job_name: node
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/nodes.json"]
+        refresh_interval: 30s
+
+  - job_name: cadvisor
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/cadvisor.json"]
+        refresh_interval: 30s

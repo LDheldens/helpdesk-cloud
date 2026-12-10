@@ -1,0 +1,38 @@
+# Local development configuration. Same jobs as prometheus.yml, with one difference: the API and the worker
+# are discovered through Docker DNS (dns_sd), so EVERY replica started with `--scale api=N` is scraped
+# separately (one instance label per container). Use prometheus.yml in production.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+  external_labels:
+    environment: local
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: helpdesk-api
+    metrics_path: /metrics
+    dns_sd_configs:
+      - names: ["api"]
+        type: A
+        port: 8000
+        refresh_interval: 5s
+
+  - job_name: helpdesk-worker
+    metrics_path: /metrics
+    dns_sd_configs:
+      - names: ["worker"]
+        type: A
+        port: 9100
+        refresh_interval: 5s
+
+  - job_name: node
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/nodes.json"]
+        refresh_interval: 30s
+
+  - job_name: cadvisor
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/cadvisor.json"]
+        refresh_interval: 30s

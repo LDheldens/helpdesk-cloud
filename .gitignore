@@ -1,0 +1,18 @@
+# Secrets: never commit real environment files (only .env.example is versioned)
+.env
+.env.*
+!.env.example
+
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+
+# Local development data (uploads, volumes)
+data/
+
+# Logs and editor/OS noise
+*.log
+.DS_Store
+.vscode/
+.idea/

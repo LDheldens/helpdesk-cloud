@@ -1,0 +1,11 @@
+# Local-only override: Prometheus must join the application's internal network to reach the API and the worker
+# (they do not publish ports). In production Prometheus scrapes remote VM IPs listed in targets/*.json, so this
+# override is NOT used there: docker compose -f docker-compose.monitoring.yml up -d
+services:
+  prometheus:
+    networks: [monitoring, helpdesk_backend]
+
+networks:
+  helpdesk_backend:
+    name: helpdesk_backend
+    external: true

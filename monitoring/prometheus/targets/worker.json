@@ -1,0 +1,6 @@
+[
+  {
+    "targets": ["worker:9100"],
+    "labels": { "service": "worker", "vm": "local" }
+  }
+]

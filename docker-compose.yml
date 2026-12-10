@@ -1,0 +1,139 @@
+# Local development: the complete system with one command (make up / docker compose up --build).
+# Only the web entry point is published on the host. Everything else lives on internal networks.
+name: helpdesk-cloud
+
+x-app-env: &app-env
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DATABASE_URL: postgres://${POSTGRES_USER:-helpdesk}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-helpdesk}
+    REDIS_URL: redis://redis:6379
+    LOCAL_STORAGE_PATH: /data/uploads
+  # always (not unless-stopped): a `docker kill` from outside must also restart the container, as the chaos demo requires.
+  restart: always
+  init: true
+
+x-api-image: &api-image
+  build:
+    context: ./backend
+  image: ${REGISTRY:-helpdesk}/helpdesk-api:${IMAGE_TAG:-dev}
+
+services:
+  postgres:
+    image: postgres:16.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-helpdesk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-helpdesk}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    networks: [backend]
+
+  redis:
+    image: redis:7.4.2-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [backend]
+
+  # One-shot: applies pending migrations before the API and worker start.
+  migrate:
+    <<: [*api-image, *app-env]
+    command: ["node", "dist/cli.js", "migrate"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend]
+
+  api:
+    <<: [*api-image, *app-env]
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks: [frontend, backend]
+
+  worker:
+    <<: [*api-image, *app-env]
+    command: ["node", "dist/worker.main.js"]
+    expose: ["9100"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9100/api/health/live').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks: [backend]
+
+  web:
+    build:
+      context: ./frontend
+    image: ${REGISTRY:-helpdesk}/helpdesk-web:${IMAGE_TAG:-dev}
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: api:8000
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
+    ports:
+      - "${WEB_HOST_PORT:-80}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [frontend]
+
+  # Optional Azure Blob emulator for testing STORAGE_PROVIDER=azure_blob: docker compose --profile azurite up -d
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    profiles: [azurite]
+    restart: unless-stopped
+    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--skipApiVersionCheck"]
+    volumes:
+      - azuritedata:/data
+    networks: [backend]
+
+  # Demo data: docker compose --profile tools run --rm seed
+  seed:
+    <<: [*api-image, *app-env]
+    profiles: [tools]
+    command: ["node", "dist/cli.js", "seed"]
+    restart: "no"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [backend]
+
+networks:
+  frontend:
+    name: helpdesk_frontend
+  backend:
+    name: helpdesk_backend
+    # No route to the internet: the local stack needs none. The web entry point reaches the API through "frontend".
+    internal: true
+
+volumes:
+  pgdata:
+  redisdata:
+  uploads:
+  azuritedata:

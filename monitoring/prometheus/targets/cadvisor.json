@@ -1,0 +1,6 @@
+[
+  {
+    "targets": ["cadvisor:8080"],
+    "labels": { "vm": "local" }
+  }
+]
