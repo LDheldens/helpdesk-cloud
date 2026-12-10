@@ -1,8 +1,10 @@
 # Variables comunes de la infraestructura en Azure (sin secretos)
 export RG="rg-helpdesk-cloud"
-export LOCATION="northcentralus"
+export LOCATION="chilecentral"
 export PROJECT="helpdesk"
 export STORAGE_ACCOUNT="sthelpdeske238b7"
 export STORAGE_CONTAINER="helpdesk-attachments"
 export STORAGE_ACCOUNT="sthelpdeskb976c8"
 export STORAGE_CONTAINER="helpdesk-attachments"
+export PG_SERVER="pg-helpdesk-ca7b84"
+export PG_DNS_ZONE="dns-ca7b84.private.postgres.database.azure.com"
